@@ -419,7 +419,7 @@ def create_summary_pdf(output_path: str = CONFIG.summary_pdf_path) -> str:
 
     res_text = (
         f"<b>Plaintext Model Comparison:</b> On the {fhe_m.get('total_samples', '-')} test scans, the standard ReLU baseline achieved "
-        f"<b>{_pct(relu_acc)} accuracy</b> (95% CI: {relu_m.get('accuracy_ci_95', ['-', '-')}) , while the FHE-compatible square-activation model achieved "
+        f"<b>{_pct(relu_acc)} accuracy</b> (95% CI: {relu_m.get('accuracy_ci_95', ['-', '-'])}) , while the FHE-compatible square-activation model achieved "
         f"<b>{_pct(fhe_acc)} accuracy</b> (architectural tax = {_pct((relu_acc or 0) - (fhe_acc or 0)) if (relu_acc is not None and fhe_acc is not None) else 'NOT MEASURED'}).<br/>"
         f"<b>Encrypted Inference on Stratified Subset (N={enc_data.get('subset_size', '-')}):</b> "
         f"Encrypted accuracy reached <b>{_pct(enc_acc)}</b> (95% CI: [{_num(enc_data.get('encrypted_acc_ci95', [None, None])[0], 3)}, {_num(enc_data.get('encrypted_acc_ci95', [None, None])[1], 3)}]), "
