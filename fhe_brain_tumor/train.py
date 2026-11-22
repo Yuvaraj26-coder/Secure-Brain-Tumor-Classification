@@ -1,14 +1,19 @@
 """Training pipeline for FHE-compatible model and ReLU baseline with stability safeguards."""
-import os
-import json
 import logging
-from typing import Tuple, Dict, Any, List
+from typing import Tuple, Dict, Any, Optional
+import json
+import os
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from .config import CONFIG, ensure_directories, get_class_mapping
-from .model import FHECompatibleCNN, ReLUBaselineCNN
+from .model import (
+    FHECompatibleCNN,
+    ReLUBaselineCNN,
+    ReLUAvgPoolCNN,
+    PolynomialFHECNN,
+)
 from .data import get_dataloaders, set_seed
 
 logger = logging.getLogger(__name__)
@@ -126,20 +131,60 @@ def train_single_model(
     Train a single model (FHE-compatible or ReLU baseline) with early stopping.
     """
     set_seed(seed)
-    train_loader, val_loader, test_loader, counts = get_dataloaders(
+    train_loader, val_loader, test_loader, _ = get_dataloaders(
         use_augmentation=use_augmentation,
         seed=seed
     )
     
-    is_fhe = (model_type.lower() == "fhe")
-    model = FHECompatibleCNN().to(device) if is_fhe else ReLUBaselineCNN().to(device)
+    model_name = model_type.lower()
+    is_fhe = model_name in {"fhe", "polynomial"}
+    if model_name == "relu":
+        model = ReLUBaselineCNN().to(device)
+    elif model_name == "relu_avgpool":
+        model = ReLUAvgPoolCNN().to(device)
+    elif model_name == "polynomial":
+        model = PolynomialFHECNN().to(device)
+    else:
+        model = FHECompatibleCNN().to(device)
     
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(
-        model.parameters(),
-        lr=CONFIG.learning_rate,
-        weight_decay=CONFIG.weight_decay
-    )
+    if CONFIG.class_weighted_loss:
+        train_dataset = train_loader.dataset
+        targets = []
+        for _, target in train_dataset:
+            targets.append(int(target))
+        class_counts = np.bincount(targets, minlength=CONFIG.num_classes)
+        class_weights = len(targets) / (CONFIG.num_classes * np.maximum(class_counts, 1))
+        criterion = nn.CrossEntropyLoss(
+            weight=torch.as_tensor(class_weights, dtype=torch.float32, device=device)
+        )
+    else:
+        criterion = nn.CrossEntropyLoss()
+
+    if CONFIG.optimizer_name.lower() == "adamw":
+        optimizer = optim.AdamW(
+            model.parameters(),
+            lr=CONFIG.learning_rate,
+            weight_decay=CONFIG.weight_decay
+        )
+    else:
+        optimizer = optim.Adam(
+            model.parameters(),
+            lr=CONFIG.learning_rate,
+            weight_decay=CONFIG.weight_decay
+        )
+
+    scheduler = None
+    if CONFIG.lr_scheduler.lower() == "step":
+        scheduler = optim.lr_scheduler.StepLR(
+            optimizer,
+            step_size=max(1, CONFIG.patience),
+            gamma=0.5,
+        )
+    elif CONFIG.lr_scheduler.lower() == "cosine":
+        scheduler = optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=CONFIG.max_epochs,
+        )
     
     early_stopping = EarlyStopping(patience=CONFIG.patience)
     history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": [], "max_act": []}
@@ -148,7 +193,15 @@ def train_single_model(
     logger.info("Starting training %s model (seed=%d, aug=%s)", model_type, seed, use_augmentation)
     for epoch in range(1, CONFIG.max_epochs + 1):
         tr_loss, tr_acc, tr_max_act = train_epoch(model, train_loader, criterion, optimizer, device, is_fhe)
-        val_loss, val_acc, val_max_act = evaluate_epoch(model, val_loader, criterion, device, is_fhe)
+        val_loss, val_acc, _ = evaluate_epoch(model, val_loader, criterion, device, is_fhe)
+        if tr_max_act > CONFIG.safe_activation_magnitude:
+            logger.warning(
+                "Activation magnitude %.3f exceeded safe CKKS range %.3f",
+                tr_max_act,
+                CONFIG.safe_activation_magnitude,
+            )
+        if scheduler is not None:
+            scheduler.step()
         
         history["train_loss"].append(tr_loss)
         history["train_acc"].append(tr_acc)
@@ -228,3 +281,50 @@ def train_multi_seed_evaluation(
     }
     logger.info("Multi-seed summary for %s: %.4f +- %.4f", model_type, mean_acc, std_acc)
     return summary
+
+def train_fair_model_matrix(
+    seeds: Tuple[int, ...] = CONFIG.multi_seeds,
+    device: torch.device = torch.device("cpu"),
+) -> Dict[str, Any]:
+    """Train the four instructed model variants under identical seeds and data."""
+    model_types = ("relu", "relu_avgpool", "fhe", "polynomial")
+    results: Dict[str, Any] = {"seeds": list(seeds), "models": {}}
+
+    for model_type in model_types:
+        accuracies = []
+        recalls = {name: [] for name in CONFIG.class_names}
+        max_activations = []
+        checkpoint_paths = []
+        for seed in seeds:
+            run = train_single_model(model_type=model_type, seed=seed, device=device)
+            from .evaluate import evaluate_plaintext_test_set
+
+            metrics = evaluate_plaintext_test_set(run["model"], device=device, save_plots=False)
+            accuracies.append(float(metrics["accuracy"]))
+            max_activations.append(float(max(run["history"]["max_act"], default=0.0)))
+            checkpoint_paths.append(run["checkpoint_path"])
+            for name in CONFIG.class_names:
+                recalls[name].append(float(metrics["per_class"][name]["recall"]))
+
+        results["models"][model_type] = {
+            "test_accuracies": accuracies,
+            "mean_accuracy": float(np.mean(accuracies)),
+            "std_accuracy": float(np.std(accuracies)),
+            "mean_per_class_recall": {
+                name: {
+                    "mean": float(np.mean(values)),
+                    "std": float(np.std(values)),
+                }
+                for name, values in recalls.items()
+            },
+            "mean_max_activation": float(np.mean(max_activations)),
+            "max_activation_values": max_activations,
+            "checkpoint_paths": checkpoint_paths,
+        }
+
+    ensure_directories()
+    path = os.path.join(CONFIG.results_dir, "fair_model_comparison.json")
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(results, handle, indent=2)
+    logger.info("Saved fair model comparison to %s", path)
+    return results

@@ -4,10 +4,10 @@ import json
 import logging
 import torch
 from .config import CONFIG, ensure_directories
-from .data import load_datasets, get_dataloaders, get_class_distribution
-from .model import FHECompatibleCNN, ReLUBaselineCNN, inspect_model_fhe_compliance
-from .train import train_single_model, train_multi_seed_evaluation
-from .fhe_context import context_manager, get_fhe_context, get_public_context
+from .data import load_datasets, get_class_distribution
+from .model import FHECompatibleCNN, inspect_model_fhe_compliance
+from .train import train_single_model, train_fair_model_matrix
+from .fhe_context import context_manager
 from .client import Client
 from .server import Server
 from .evaluate import evaluate_plaintext_test_set, evaluate_encrypted_inference_subset
@@ -57,6 +57,9 @@ def run_all_tasks(quick_mode: bool = False) -> None:
     # Train ReLU baseline for direct architectural cost quantification
     relu_train_res = train_single_model(model_type="relu", seed=CONFIG.seed, device=device)
     relu_model = relu_train_res["model"]
+    if CONFIG.fair_comparison_enabled:
+        fair_results = train_fair_model_matrix(seeds=CONFIG.multi_seeds, device=device)
+        print(f"Fair four-model comparison: {fair_results}")
     
     # Full test evaluation
     fhe_metrics = evaluate_plaintext_test_set(fhe_model, device=device)
@@ -85,6 +88,8 @@ def run_all_tasks(quick_mode: bool = False) -> None:
     print("TASK 3: CRYPTOGRAPHIC CONTEXT CONFIGURATION & VALIDATION")
     print("="*80)
     val_report = context_manager.validate_parameters_empirically()
+    with open(os.path.join(CONFIG.results_dir, "fhe_parameter_validation.json"), "w") as f:
+        json.dump(val_report, f, indent=2)
     print("Empirical Parameter Validation:")
     print(f"1. Spec Parameters (Scale 2^26, 21-bit primes): {val_report['spec_params']['status']}")
     print(f"   Max Error: {val_report['spec_params'].get('max_absolute_error', 'N/A')}")
@@ -131,7 +136,8 @@ def run_all_tasks(quick_mode: bool = False) -> None:
         fhe_model,
         subset_size=subset_n,
         seed=CONFIG.seed,
-        device=device
+        device=device,
+        independent_context_runs=CONFIG.encrypted_repeat_runs if not quick_mode else 1,
     )
     print(f"\nEncrypted Inference Subset Evaluation (N={subset_n}):")
     print(f"  - Plaintext Accuracy on Subset: {encrypted_eval['plaintext_accuracy']:.4f}")

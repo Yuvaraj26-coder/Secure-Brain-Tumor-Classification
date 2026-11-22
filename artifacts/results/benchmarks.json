@@ -1,0 +1,97 @@
+{
+  "hardware": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "processor": "Intel64 Family 6 Model 142 Stepping 9, GenuineIntel",
+    "python": "3.14.5",
+    "tenseal": "0.3.18",
+    "torch": "2.14.0+cpu",
+    "cuda_available": false
+  },
+  "latency": {
+    "galois_keygen_s": {
+      "median": 6.2671106001362205,
+      "q1": 6.2671106001362205,
+      "q3": 6.2671106001362205,
+      "iqr": 0.0
+    },
+    "client_encrypt_s": {
+      "median": 2.900637000333518,
+      "q1": 2.900637000333518,
+      "q3": 2.900637000333518,
+      "iqr": 0.0
+    },
+    "server_inference_s": {
+      "median": 8.232975200284272,
+      "q1": 8.232975200284272,
+      "q3": 8.232975200284272,
+      "iqr": 0.0
+    },
+    "client_decrypt_s": {
+      "median": 0.11816579988226295,
+      "q1": 0.11816579988226295,
+      "q3": 0.11816579988226295,
+      "iqr": 0.0
+    },
+    "plaintext_pytorch_s": {
+      "median": 1.3370564999058843,
+      "q1": 1.3370564999058843,
+      "q3": 1.3370564999058843,
+      "iqr": 0.0
+    },
+    "cold_context_setup_s": {
+      "median": 10.233371200039983,
+      "q1": 10.233371200039983,
+      "q3": 10.233371200039983,
+      "iqr": 0.0
+    },
+    "warm_server_inference_s": {
+      "median": 6.2996280998922884,
+      "q1": 6.2996280998922884,
+      "q3": 6.2996280998922884,
+      "iqr": 0.0
+    },
+    "fhe_pipeline_total_s": 11.251778000500053,
+    "slowdown_factor": 8.415334730650551
+  },
+  "payload_and_memory": {
+    "raw_image_bytes": 3136,
+    "ciphertext_input_bytes": 477085,
+    "ciphertext_output_bytes": 70419,
+    "ciphertext_expansion_factor": 152.13169642857142,
+    "public_context_bytes": 97401961,
+    "private_context_bytes": 829690,
+    "galois_keys_bytes": 92957104,
+    "context_without_galois_bytes": 4444857,
+    "peak_process_ram_mb": 440.0546875
+  },
+  "slot_usage": {
+    "poly_modulus_degree": 8192,
+    "slots": 4096,
+    "im2col_elements": 3136
+  },
+  "parameters": {
+    "poly_modulus_degree": 8192,
+    "calibrated_coeff_mod_bit_sizes": [
+      31,
+      26,
+      26,
+      26,
+      26,
+      26,
+      26,
+      31
+    ],
+    "global_scale": 67108864
+  },
+  "optimization_audit": {
+    "baseline_n8192": "MEASURED",
+    "n4096_reduction": "REJECTED",
+    "n4096_gate_reason": "No measured 128-bit circuit fit was accepted.",
+    "batchnorm_folding": "NOT_APPLICABLE",
+    "batchnorm_reason": "FHE-compatible model contains no BatchNorm2d.",
+    "diagonal_matmul": "MODIFIED",
+    "diagonal_reason": "TenSEAL built-in mm is retained; no custom Halevi-Shoup implementation is claimed.",
+    "one_multiplication_claim": "CORRECTED",
+    "multiplication_note": "Conv adds at least one ct-pt operation per output filter; two square operations consume ct-ct depth."
+  }
+}

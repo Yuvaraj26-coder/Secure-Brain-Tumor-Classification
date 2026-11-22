@@ -1,0 +1,75 @@
+You are improving an existing CKKS (TenSEAL) brain-tumour classifier (4 classes, 28x28 input,
+Conv 1->4 7x7 stride 3 -> square -> avgpool 2x2 -> FC 64->32 -> square -> FC 32->4). Files: model.py,
+train.py, fhe_context.py, data.py, evaluate.py, client.py, server.py, config.py. Work in the steps
+below. Put each change behind a config flag. Do not change public APIs. Keep seeds fixed. After
+every step, run tests and record before/after numbers. If a gate fails, stop, report, and do not
+proceed silently.
+
+STEP 0 - Baseline (no code changes)
+Benchmark the current N=8192 setup with per-stage timing (context/keygen, im2col+encrypt, serialize,
+server evaluate, decrypt, argmax), ciphertext sizes, Galois-key and context size, peak RAM, and
+encrypted-vs-plaintext agreement plus max |logit error| on at least 200 stratified test images.
+Log hardware and library versions. Reconcile the reported "5,410x" with 5.045 s / 5.097 s vs 0.94 ms.
+
+STEP 1 - Depth audit and parameter gate (team suggestion: lower N 8192 -> 4096)
+Count multiplicative levels per layer (conv, square, FC1 with pooling folded, square, FC2). Check
+the 128-bit coefficient-bit limit for each candidate N (4096: 109 bits; 8192: 218 bits). Only
+reduce N if the circuit fits at 128-bit security, otherwise stay at 8192. To make it fit, test
+shallower variants (e.g. a single square layer, or a trained polynomial a*x^2 + b*x with
+regularised coefficients), retrain, and compare accuracy. Accept only if encrypted-vs-plaintext
+agreement is not worse than baseline by more than a tolerance I can set in config.
+
+STEP 2 - SIMD packing (team suggestion: pack all windows into one ciphertext)
+Verify slot arithmetic: windows x kernel entries = 64 x 49 = 3136 vs slots = N/2. At N=4096 this
+does not fit. Choose: stay at N=8192, or change kernel/stride so windows x kernel <= slots, or use
+two ciphertexts. Correct the "exactly one multiplication" claim: report the real count of
+ct-pt/ct-ct multiplications (at least one per output filter). Evaluate packing the 4 filters
+into one ciphertext with masks/rotations.
+
+STEP 3 - Operator fusion (team suggestion: fold Conv+BatchNorm)
+First check whether model.py contains BatchNorm2d. If not, skip, or add BN deliberately and fold
+it into conv weights before encryption, verifying plaintext equivalence to 1e-6. Keep the existing
+avgpool->FC1 fold, and measure its trade-off: one level saved vs FC1 widening from 64 to 256 inputs.
+
+STEP 4 - Linear layers (team suggestion: Halevi-Shoup diagonals)
+Implement diagonal-method matmul with baby-step/giant-step. Handle non-square 64->32 and 32->4 by
+padding/replication. Precompute diagonals once at server start, not per request. Generate Galois
+keys only for the rotation steps actually used, and report the context-size change. Report
+operation counts (rotations, ct-pt mults, rescales) before/after. Note in docs that this reduces
+the NUMBER of homomorphic ops, not the slot-level arithmetic. Check what TenSEAL's built-in matmul
+already does first.
+
+STEP 5 - Fair accuracy comparison
+Train four models with identical seed, init scheme and data: (a) ReLU+maxpool, (b) ReLU+avgpool,
+(c) square+avgpool (current), (d) trained-polynomial activation. Run seeds 42, 43, 44 and report
+mean +/- std for accuracy and per-class recall. Log max |activation| per layer on train data and
+assert it stays inside the safe CKKS range.
+
+STEP 6 - Loss and optimiser
+Add an option for class-weighted cross-entropy to push down tumour miss rate (1 - recall) for
+glioma/meningioma/pituitary. Compare against unweighted. Try AdamW (decoupled decay).
+
+STEP 7 - Client UX
+After decryption, apply softmax on the client to show confidence for the FHE model. No change to
+the encrypted circuit.
+
+STEP 8 - Evaluation
+Run encrypted inference on a larger stratified subset (>= 200, state the exact size). Report
+agreement rate with Wilson 95% CI, logit-error distribution, per-class metrics, and results
+across at least 3 different key seeds. Cache/reuse the context across requests and report
+cold vs warm latency separately.
+
+STEP 9 - Complexity document (update the Word report)
+Add a CKKS cost model in N and L (levels): ct-pt/ct-ct multiply ~ O(L*N log N), rotation/relinearize
+costlier. Add a per-layer table of operation counts, depth, ciphertext count and slot usage, with
+before/after columns for each optimisation. Keep the plain-language section. Fix the claims listed
+above (N=4096 feasibility, "one multiplication", BatchNorm, Halevi-Shoup scope).
+State the threat model: honest-but-curious server, model weights are not protected, no result
+integrity, ciphertext size leaks metadata, and no clinical claim. Note the 28x28 resolution
+limitation and, if time allows, test 32x32 or 64x64.
+
+DELIVERABLES
+1. Code changes behind flags + tests.
+2. benchmark script and a results table (baseline vs each step).
+3. Updated complexity document.
+4. Changelog stating, for each team suggestion, accepted / modified / rejected with evidence.

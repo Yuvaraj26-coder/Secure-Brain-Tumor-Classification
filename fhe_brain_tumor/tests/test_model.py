@@ -6,9 +6,28 @@ from fhe_brain_tumor.config import CONFIG
 from fhe_brain_tumor.model import (
     FHECompatibleCNN,
     ReLUBaselineCNN,
+    ReLUAvgPoolCNN,
+    PolynomialFHECNN,
+    PolynomialActivation,
     build_avgpool_folding_matrix,
     inspect_model_fhe_compliance
 )
+
+def test_trained_polynomial_activation_is_polynomial():
+    activation = PolynomialActivation()
+    x = torch.tensor([[-2.0, -1.0], [0.5, 2.0]])
+    y = activation(x)
+    assert y.shape == x.shape
+    assert torch.isfinite(y).all()
+
+def test_four_model_variants_have_class_logits():
+    x = torch.randn(2, 1, CONFIG.image_size, CONFIG.image_size)
+    relu_avg = ReLUAvgPoolCNN()
+    polynomial = PolynomialFHECNN()
+    relu_avg_out = relu_avg(x)
+    polynomial_out, _ = polynomial(x, track_max_act=True)
+    assert relu_avg_out.shape == (2, CONFIG.num_classes)
+    assert polynomial_out.shape == (2, CONFIG.num_classes)
 
 def test_fhe_model_forward_shape():
     """Verify output tensor has shape (batch_size, 4)."""

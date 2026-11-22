@@ -3,7 +3,7 @@ import os
 import json
 import random
 import logging
-from typing import Tuple, Dict, List, Optional
+from typing import Tuple, Dict
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset

@@ -1,4 +1,4 @@
-.PHONY: install test run pdf app all clean
+.PHONY: install test run quick benchmark pdf app all clean
 
 install:
 	pip install -r requirements.txt
@@ -8,6 +8,12 @@ test:
 
 run:
 	python -m fhe_brain_tumor.main
+
+quick:
+	python -c "from fhe_brain_tumor.main import run_all_tasks; run_all_tasks(quick_mode=True)"
+
+benchmark:
+	python -m fhe_brain_tumor.benchmark
 
 pdf:
 	python -m fhe_brain_tumor.generate_summary_pdf

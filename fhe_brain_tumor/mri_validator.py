@@ -4,7 +4,7 @@ Validates whether an arbitrary uploaded image is an authentic Brain MRI scan
 before proceeding with expensive Fully Homomorphic Encryption (FHE) computation.
 """
 import os
-from typing import Tuple, Dict, Any, List, Union
+from typing import Dict, Any, List, Union
 import numpy as np
 from PIL import Image
 import torch

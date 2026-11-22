@@ -19,10 +19,14 @@ class Client:
     and decrypts final predictions without disclosing raw MRI scans to the server.
     """
     
-    def __init__(self, context: ts.Context = None):
+    def __init__(
+        self,
+        context: ts.Context = None,
+        public_context: ts.Context = None,
+    ):
         # Client holds full context (including private key)
         self.context = context if context is not None else get_fhe_context()
-        self.public_context = get_public_context()
+        self.public_context = public_context if public_context is not None else get_public_context()
         self.transform = get_base_transform()
         
     def preprocess_image(self, image_source: Union[str, Image.Image, torch.Tensor]) -> torch.Tensor:
@@ -115,3 +119,15 @@ class Client:
         logits = decrypted_vals[:CONFIG.num_classes]
         predicted_idx = int(np.argmax(logits))
         return predicted_idx, logits
+
+    def decrypt_logits_and_confidence(
+        self,
+        encrypted_logits: Union[bytes, ts.CKKSVector]
+    ) -> Tuple[int, List[float], List[float]]:
+        """Decrypt logits and apply softmax only on the client after decryption."""
+        predicted_idx, logits = self.decrypt_prediction(encrypted_logits)
+        if not CONFIG.use_softmax_after_decryption:
+            return predicted_idx, logits, [0.0] * len(logits)
+        logits_tensor = torch.as_tensor(logits, dtype=torch.float32)
+        probabilities = torch.softmax(logits_tensor, dim=0).cpu().numpy().tolist()
+        return predicted_idx, logits, probabilities

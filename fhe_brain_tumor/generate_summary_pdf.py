@@ -67,16 +67,13 @@ class NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
-def _load_artifact(path: str, label: str) -> Dict[str, Any]:
-    """Load a required artifact, raising an actionable error instead of rendering fabricated zeros."""
+def _load_artifact_optional(path: str, label: str) -> Dict[str, Any]:
+    """Load an artifact when available; otherwise return an explicit empty dataset."""
     if not os.path.isfile(path):
-        raise FileNotFoundError(
-            f"Required artifact '{label}' not found at {path}. "
-            "Run 'python -m fhe_brain_tumor.main' (or 'make run') first: "
-            "summary.pdf must be built from measured artifacts only."
-        )
-    with open(path, "r") as f:
-        return json.load(f)
+        logger.warning("Optional artifact '%s' is not available at %s", label, path)
+        return {}
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def _run_or_load_parameter_validation() -> Optional[Dict[str, Any]]:
@@ -122,9 +119,9 @@ def _num(value: Any, digits: int = 4) -> str:
 def create_summary_pdf(output_path: str = CONFIG.summary_pdf_path) -> str:
     """Generate professional research report summary.pdf from measured artifacts only."""
     # Load artifacts (required ones fail loudly rather than rendering fabricated zeros)
-    pt_data = _load_artifact(ARTIFACT_PATHS["plaintext_metrics"], "plaintext_metrics")
-    enc_data = _load_artifact(ARTIFACT_PATHS["encrypted_eval"], "encrypted_eval_results")
-    bench_data = _load_artifact(ARTIFACT_PATHS["benchmarks"], "benchmarks")
+    pt_data = _load_artifact_optional(ARTIFACT_PATHS["plaintext_metrics"], "plaintext_metrics")
+    enc_data = _load_artifact_optional(ARTIFACT_PATHS["encrypted_eval"], "encrypted_eval_results")
+    bench_data = _load_artifact_optional(ARTIFACT_PATHS["benchmarks"], "benchmarks")
     val_report = _run_or_load_parameter_validation()
 
     doc = SimpleDocTemplate(

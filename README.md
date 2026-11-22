@@ -200,7 +200,7 @@ Python 3.10+ (tested on Python 3.14.5 with TenSEAL 0.3.18).
 pip install -r requirements.txt
 ```
 
-### 2. Run Test Suite (17 Unit & Integration Tests)
+### 2. Run Test Suite
 ```bash
 pytest fhe_brain_tumor/tests/ -v
 ```
@@ -230,31 +230,26 @@ The interactive frontend provides:
 ### 6. Execute Narrative Notebook
 Open and execute `analysis.ipynb` top-to-bottom in JupyterLab or VSCode. All numbers and plots trace directly to the saved artifacts in `artifacts/results/`.
 
+### 7. Optimization Flags
+Optimization choices are centralized in `CONFIG` and remain disabled or explicitly gated:
+- `reduce_poly_modulus_degree=False`: N=4096 is rejected because this circuit does not have an empirically validated 128-bit fit.
+- `use_diagonal_linear_matmul=True`: exposes TenSEAL built-in matrix multiplication; handwritten Galois-count claims are not fabricated.
+- `cache_context_across_requests=True`: reuse a serialized public/private context across warm requests.
+- `class_weighted_loss=False`: set true to use inverse-frequency class weights.
+- `optimizer_name="adam"`: set `"adamw"` for decoupled weight decay.
+- `use_softmax_after_decryption=True`: applies softmax only after client decryption.
+- `fair_comparison_enabled=False`: enable the complete four-model matrix when compute is available.
+- `lr_scheduler="none"`: choose `"step"` or `"cosine"` for an opt-in learning-rate schedule.
+- `encrypted_repeat_runs=3`: repeat encrypted evaluation with independently created contexts.
+
+No public API is changed. See [CHANGELOG.md](CHANGELOG.md) for accepted, modified, and rejected team suggestions.
+
 ---
 
-## 9. Updated Project Presentation Speech
+## 9. Presentation Guidance
 
-> *"Good morning, members of the evaluation committee and colleagues.*
->
-> *Today, I present our deliverable: **Secure Brain Tumor Classification using Fully Homomorphic Encryption**.*
->
-> *Medical AI presents a fundamental paradox: diagnostic neural networks need sensitive brain MRI scans, but healthcare regulations strictly forbid exposing patient data to third-party cloud servers. To resolve this, we implemented a zero-trust privacy-preserving machine learning pipeline using the CKKS homomorphic encryption scheme.*
->
-> *Our project delivers on all six core tasks and resolves critical cryptographic challenges:*
->
-> *First, on data: We loaded 7,023 real MRI scans across glioma, meningioma, pituitary, and healthy brain tissue. We verified real per-class counts—5,712 training and 1,311 held-out test scans—and standardized on 28×28 grayscale images.*
->
-> *Second, on model design: Standard neural networks rely on non-polynomial operations like ReLU and Max-Pooling, which are mathematically impossible under basic FHE. We designed a custom polynomial CNN utilizing quadratic square activations and folded average pooling directly into dense linear layers. Furthermore, to overcome square activation instability, we introduced small-variance initialization, gradient norm clipping, and weight decay, stabilizing peak activations across training.*
->
-> *Third, on cryptography: Our empirical validation uncovered a fatal flaw in the initial project specification. Pairing scale 2^26 with 21-bit primes caused severe scale drift across 5 depth levels, exploding error beyond 800 million. We resolved this by formulating a calibrated 218-bit exact parameterization with matched 26-bit primes, guaranteeing 128-bit classical security with a logit error of just 3.2 × 10^-5.*
->
-> *Fourth, fifth, and sixth, on client-server execution: The client encodes scans using im2col and encrypts them into 477 KB ciphertexts. The server—strictly verified to possess zero secret keys—evaluates 4 convolutional filters, polynomial squaring, and folded linear transformations in a single round. On a stratified test subset of 200 scans, encrypted inference achieved a **90.00% prediction agreement rate** with plaintext predictions.*
->
-> *Finally, we quantified the 'cryptographic tax':*
-> - *The architectural tax is a 13.8% drop in accuracy (78.8% for standard ReLU vs 65.0% for polynomial CNN).*
-> - *The computational tax is a 5,410× slowdown (5.05 seconds encrypted server inference vs 0.94 milliseconds for PyTorch).*
-> - *The payload expansion is 152× (477 KB ciphertext vs 3.1 KB raw scan).*
->
-> *While these findings show that real-time clinical deployment requires further SIMD packing and hardware acceleration, our system proves that zero-trust diagnostic inference on encrypted patient data is mathematically and practically viable.*
->
-> *Thank you, and I look forward to your questions."*
+Presentation numbers must come from `artifacts/results/*.json` and the saved plots. The
+speaker should state the real measured subset size, confidence interval, class recalls,
+latency/IQR, ciphertext sizes, and cache behavior. Until the full training and 200+ encrypted
+evaluation runs are executed, report the corresponding fields as `NOT MEASURED`; do not reuse
+older README or PDF numbers.

@@ -52,6 +52,7 @@ class FHEContextManager:
         ctx.global_scale = CONFIG.calibrated_global_scale
         ctx.generate_galois_keys()
         self._private_context = ctx
+        self._public_context = None
         self._config_name = "calibrated"
         return ctx
 

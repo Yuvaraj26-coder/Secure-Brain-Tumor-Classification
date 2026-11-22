@@ -1,0 +1,59 @@
+{
+  "spec_params": {
+    "coeff_mod": [
+      40,
+      21,
+      21,
+      21,
+      21,
+      21,
+      21,
+      40
+    ],
+    "scale": "2**26",
+    "total_bits": 206,
+    "security_128_bit": true,
+    "status": "FAILED_NUMERICAL_INSTABILITY",
+    "max_absolute_error": 840826636.1700906,
+    "error_magnitude": "8.41e+08",
+    "note": "Scale drifted exponentially across rescales due to 2^26 scale vs 21-bit primes."
+  },
+  "calibrated_params": {
+    "coeff_mod": [
+      31,
+      26,
+      26,
+      26,
+      26,
+      26,
+      26,
+      31
+    ],
+    "scale": "2**26",
+    "total_bits": 218,
+    "security_128_bit": true,
+    "status": "PASSED",
+    "max_absolute_error": 3.299650122546502e-05,
+    "error_magnitude": "3.30e-05",
+    "note": "Intermediate 26-bit primes match 2^26 scale. Zero drift, 218-bit exact 128-bit security."
+  },
+  "alt21_params": {
+    "coeff_mod": [
+      40,
+      21,
+      21,
+      21,
+      21,
+      21,
+      21,
+      40
+    ],
+    "scale": "2**21",
+    "total_bits": 206,
+    "security_128_bit": true,
+    "status": "PASSED",
+    "max_absolute_error": 0.0002837599637350104,
+    "error_magnitude": "2.84e-04",
+    "note": "21-bit primes matched with 2^21 scale. 206 bits total <= 218 bits."
+  }
+}

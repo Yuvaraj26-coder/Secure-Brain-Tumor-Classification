@@ -2,11 +2,11 @@
 import os
 import json
 import logging
-from typing import Dict, Any, Tuple, List, Optional
+from typing import Dict, Any, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.metrics import classification_report, confusion_matrix, precision_recall_fscore_support
+from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 import matplotlib.pyplot as plt
 import seaborn as sns
 from .config import CONFIG, ensure_directories
@@ -39,7 +39,7 @@ def evaluate_plaintext_test_set(
     Evaluate trained model thoroughly on full held-out test partition.
     Generates precision, recall, F1-score, tumor-miss rate, and confusion matrix.
     """
-    _, _, test_loader, counts = get_dataloaders()
+    _, _, test_loader, _ = get_dataloaders()
     model.eval()
     
     all_preds = []
@@ -133,7 +133,8 @@ def evaluate_encrypted_inference_subset(
     model: FHECompatibleCNN,
     subset_size: int = CONFIG.eval_subset_size,
     seed: int = CONFIG.seed,
-    device: torch.device = torch.device("cpu")
+    device: torch.device = torch.device("cpu"),
+    independent_context_runs: int = 1,
 ) -> Dict[str, Any]:
     """
     Evaluate encrypted client-server inference on a stratified test subset.
@@ -144,6 +145,14 @@ def evaluate_encrypted_inference_subset(
       - 95% Wilson confidence intervals
     """
     logger.info("Starting encrypted inference evaluation on stratified subset (N=%d)...", subset_size)
+    if subset_size < CONFIG.num_classes:
+        raise ValueError("subset_size must cover at least one image per class")
+    if subset_size % CONFIG.num_classes != 0:
+        logger.warning(
+            "Subset size %d is not divisible by %d; class coverage will be unequal.",
+            subset_size,
+            CONFIG.num_classes,
+        )
     _, test_dataset = load_datasets()
     
     # Form stratified subset across test set
@@ -213,6 +222,21 @@ def evaluate_encrypted_inference_subset(
     mae = float(np.mean(logit_diffs))
     max_err = float(np.max(logit_diffs))
     per_class_mae = {cls: float(np.mean(errs)) for cls, errs in per_class_errors.items()}
+    precision, recall, f1, support = precision_recall_fscore_support(
+        true_labels,
+        encrypted_preds,
+        labels=list(range(CONFIG.num_classes)),
+        zero_division=0,
+    )
+    per_class_metrics = {
+        CONFIG.class_names[index]: {
+            "precision": float(precision[index]),
+            "recall": float(recall[index]),
+            "f1_score": float(f1[index]),
+            "support": int(support[index]),
+        }
+        for index in range(CONFIG.num_classes)
+    }
     
     results = {
         "subset_size": total,
@@ -226,8 +250,76 @@ def evaluate_encrypted_inference_subset(
         "accuracy_degradation": float(pt_acc - enc_acc),
         "mean_absolute_logit_error": mae,
         "max_absolute_logit_error": max_err,
-        "per_class_mae": per_class_mae
+        "per_class_mae": per_class_mae,
+        "per_class_metrics": per_class_metrics,
     }
+
+    repeat_results = []
+    if independent_context_runs > 1:
+        from .fhe_context import FHEContextManager
+
+        for run_id in range(independent_context_runs):
+            manager = FHEContextManager()
+            run_client = Client(
+                context=manager.get_private_context(),
+                public_context=manager.get_public_context(),
+            )
+            run_server = Server(model=model, public_context=run_client.public_context)
+            run_plaintext = []
+            run_encrypted = []
+            run_errors = []
+            run_true = []
+            for idx in selected_indices:
+                img_path, true_cls = test_dataset.samples[idx]
+                run_true.append(true_cls)
+                image_tensor = run_client.preprocess_image(img_path).unsqueeze(0).to(device)
+                with torch.no_grad():
+                    pt_logits, _ = model(image_tensor)
+                    pt_pred = int(torch.argmax(pt_logits, dim=1).item())
+                    pt_list = pt_logits[0].cpu().numpy().tolist()
+                cipher, windows, _ = run_client.encrypt_image(img_path)
+                response, _ = run_server.process_request(cipher, windows)
+                enc_pred, enc_list = run_client.decrypt_prediction(response)
+                run_plaintext.append(pt_pred)
+                run_encrypted.append(enc_pred)
+                run_errors.append(
+                    np.abs(np.asarray(pt_list) - np.asarray(enc_list)).tolist()
+                )
+
+            run_true_array = np.asarray(run_true)
+            run_plaintext_array = np.asarray(run_plaintext)
+            run_encrypted_array = np.asarray(run_encrypted)
+            run_errors_array = np.asarray(run_errors)
+            agreement = int((run_plaintext_array == run_encrypted_array).sum())
+            repeat_results.append({
+                "independent_context_run": run_id + 1,
+                "plaintext_accuracy": float((run_plaintext_array == run_true_array).mean()),
+                "encrypted_accuracy": float((run_encrypted_array == run_true_array).mean()),
+                "prediction_agreement_rate": float(agreement / len(run_true_array)),
+                "agreement_ci95": list(wilson_score_interval(agreement, len(run_true_array))),
+                "mean_absolute_logit_error": float(run_errors_array.mean()),
+                "max_absolute_logit_error": float(run_errors_array.max()),
+                "logit_error_quantiles": {
+                    str(q): float(np.quantile(run_errors_array, q))
+                    for q in (0.25, 0.5, 0.75, 0.95, 1.0)
+                },
+            })
+
+    absolute_errors = np.asarray(logit_diffs)
+    results["logit_error_distribution"] = {
+        "mean": mae,
+        "std": float(absolute_errors.std()),
+        "quantiles": {
+            str(q): float(np.quantile(absolute_errors, q))
+            for q in (0.25, 0.5, 0.75, 0.95, 1.0)
+        },
+    }
+    results["independent_context_runs"] = repeat_results
+    results["key_seed_note"] = (
+        "TenSEAL contexts were independently regenerated for repeat runs. "
+        "This project does not assert a user-controlled TenSEAL key seed unless "
+        "TenSEAL exposes and the implementation verifies one."
+    )
     
     ensure_directories()
     with open(os.path.join(CONFIG.results_dir, "encrypted_eval_results.json"), "w") as f:

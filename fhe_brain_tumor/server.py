@@ -1,10 +1,8 @@
 """Server-side encrypted inference module for zero-trust cloud inference."""
 import os
 import logging
-from typing import Tuple, List, Optional, Union
-import numpy as np
+from typing import Any, Dict, Optional, Tuple
 import torch
-import torch.nn as nn
 import tenseal as ts
 from .config import CONFIG
 from .model import FHECompatibleCNN, build_avgpool_folding_matrix
@@ -119,6 +117,24 @@ class Server:
         
         metadata = {
             "multiplicative_depth_consumed": 5,
+            "multiplicative_depth_remaining": 2,
+            "linear_matmul_method": (
+                "tenseal_builtin_diagonal_mm"
+                if CONFIG.use_diagonal_linear_matmul
+                else "tenseal_builtin_mm"
+            ),
+            "operation_counts": {
+                "conv_ct_pt_multiplications": out_ch if (out_ch := len(self.conv_weights)) else 0,
+                "conv_bias_additions": out_ch,
+                "self_multiplications_squares": 2,
+                "fc1_ct_pt_multiplications": "TenSEAL mm internal",
+                "fc2_ct_pt_multiplications": "TenSEAL mm internal",
+            },
+            "packing": {
+                "slots": CONFIG.poly_modulus_degree // 2,
+                "im2col_elements": 64 * CONFIG.conv_kernel_size * CONFIG.conv_kernel_size,
+                "single_ciphertext_im2col": True,
+            },
             "status": "INFERENCE_SUCCESS"
         }
         return enc_logits, metadata

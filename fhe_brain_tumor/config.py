@@ -1,7 +1,7 @@
 """Configuration module for FHE Brain Tumor Classification project."""
 import os
-from dataclasses import dataclass, field
-from typing import Dict, Tuple, List
+from dataclasses import dataclass
+from typing import Dict, Tuple
 
 @dataclass(frozen=True)
 class Config:
@@ -42,6 +42,23 @@ class Config:
     max_epochs: int = 30
     patience: int = 6
     grad_clip_norm: float = 1.0
+    class_weighted_loss: bool = False
+    optimizer_name: str = "adam"
+    lr_scheduler: str = "none"
+    polynomial_activation_degree: int = 2
+    use_softmax_after_decryption: bool = True
+    safe_activation_magnitude: float = 100.0
+
+    # Optimization gates (disabled by default; evaluated behind explicit feature flags)
+    reduce_poly_modulus_degree: bool = False
+    use_diagonal_linear_matmul: bool = True
+    cache_context_across_requests: bool = True
+    bn_folding_enabled: bool = False
+    agreement_tolerance: float = 0.05
+    benchmark_key_seeds: Tuple[int, ...] = (42, 43, 44)
+    multiplicative_depth: int = 5
+    fair_comparison_enabled: bool = False
+    encrypted_repeat_runs: int = 3
     
     # FHE Specification Parameters (Task 3 Spec)
     poly_modulus_degree: int = 8192  # N=8192 provides 4096 slots
@@ -81,6 +98,12 @@ class Config:
             raise ValueError(f"val_split must be in (0, 1), got {self.val_split}")
         if self.num_classes != len(self.class_names):
             raise ValueError("num_classes must match class_names length")
+        if self.optimizer_name.lower() not in {"adam", "adamw"}:
+            raise ValueError("optimizer_name must be 'adam' or 'adamw'")
+        if self.lr_scheduler.lower() not in {"none", "step", "cosine"}:
+            raise ValueError("lr_scheduler must be 'none', 'step', or 'cosine'")
+        if self.safe_activation_magnitude <= 0:
+            raise ValueError("safe_activation_magnitude must be positive")
 
 CONFIG = Config()
 

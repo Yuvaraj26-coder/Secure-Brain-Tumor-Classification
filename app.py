@@ -4,9 +4,7 @@ Zero-Trust Client-Server Architecture over Encrypted Kaggle MRI Scans.
 """
 import os
 import time
-import json
-from typing import Tuple, Dict, Any, Optional
-import numpy as np
+from typing import Dict
 import torch
 import torch.nn.functional as F
 from PIL import Image

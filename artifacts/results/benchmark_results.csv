@@ -1,0 +1,6 @@
+step,status,median_seconds,bytes,notes
+N8192 baseline,measured,11.251778000500053,477085,Cold/warm fields and IQR are in benchmark_results JSON.
+N4096 reduction,rejected,,,Circuit/parameter gate did not justify reduction.
+Average-pool/FC1 folding,accepted,,,Existing folding remains unit-tested.
+BatchNorm folding,not applicable,,,Model contains no BatchNorm2d.
+Linear matmul,modified,,,TenSEAL built-in mm remains in use.

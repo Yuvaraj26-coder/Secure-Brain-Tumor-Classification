@@ -1,7 +1,7 @@
 """FHE-compatible CNN model and baseline architectures."""
 import torch
 import torch.nn as nn
-from typing import Tuple, Dict, Any, List
+from typing import Tuple, Dict, Any
 from .config import CONFIG
 
 class SquareActivation(nn.Module):
@@ -9,6 +9,17 @@ class SquareActivation(nn.Module):
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return torch.square(x)
+
+class PolynomialActivation(nn.Module):
+    """Configurable trained polynomial activation a*x^2 + b*x."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.quadratic = nn.Parameter(torch.tensor(1.0))
+        self.linear = nn.Parameter(torch.tensor(0.0))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.quadratic * torch.square(x) + self.linear * x
 
 class FHECompatibleCNN(nn.Module):
     """
@@ -177,6 +188,87 @@ class ReLUBaselineCNN(nn.Module):
         x = self.relu2(x)
         x = self.fc2(x)
         return x
+
+class ReLUAvgPoolCNN(nn.Module):
+    """ReLU+average-pool control model for isolating pooling choice."""
+
+    def __init__(
+        self,
+        in_channels: int = CONFIG.conv_in_channels,
+        out_channels: int = CONFIG.conv_out_channels,
+        kernel_size: int = CONFIG.conv_kernel_size,
+        stride: int = CONFIG.conv_stride,
+        hidden_dim: int = CONFIG.fc_hidden_dim,
+        num_classes: int = CONFIG.num_classes
+    ):
+        super().__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size, stride=stride)
+        self.relu1 = nn.ReLU()
+        self.avg_pool = nn.AvgPool2d(
+            kernel_size=CONFIG.avg_pool_kernel_size,
+            stride=CONFIG.avg_pool_stride
+        )
+        self.flatten_dim = out_channels * CONFIG.pool_output_spatial * CONFIG.pool_output_spatial
+        self.fc1 = nn.Linear(self.flatten_dim, hidden_dim)
+        self.relu2 = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_dim, num_classes)
+        for module in self.modules():
+            if isinstance(module, (nn.Conv2d, nn.Linear)):
+                nn.init.kaiming_normal_(module.weight, nonlinearity="relu")
+                if module.bias is not None:
+                    nn.init.constant_(module.bias, 0.0)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.relu1(self.conv(x))
+        x = self.avg_pool(x)
+        x = x.view(x.size(0), -1)
+        x = self.relu2(self.fc1(x))
+        return self.fc2(x)
+
+class PolynomialFHECNN(nn.Module):
+    """FHE-compatible learned polynomial activation control model."""
+
+    def __init__(
+        self,
+        in_channels: int = CONFIG.conv_in_channels,
+        out_channels: int = CONFIG.conv_out_channels,
+        kernel_size: int = CONFIG.conv_kernel_size,
+        stride: int = CONFIG.conv_stride,
+        hidden_dim: int = CONFIG.fc_hidden_dim,
+        num_classes: int = CONFIG.num_classes,
+        init_std: float = CONFIG.weight_init_std
+    ):
+        super().__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size, stride=stride)
+        self.act1 = PolynomialActivation()
+        self.avg_pool = nn.AvgPool2d(
+            kernel_size=CONFIG.avg_pool_kernel_size,
+            stride=CONFIG.avg_pool_stride
+        )
+        self.flatten_dim = out_channels * CONFIG.pool_output_spatial * CONFIG.pool_output_spatial
+        self.fc1 = nn.Linear(self.flatten_dim, hidden_dim)
+        self.act2 = PolynomialActivation()
+        self.fc2 = nn.Linear(hidden_dim, num_classes)
+        for module in self.modules():
+            if isinstance(module, (nn.Conv2d, nn.Linear)):
+                nn.init.normal_(module.weight, mean=0.0, std=init_std)
+                if module.bias is not None:
+                    nn.init.constant_(module.bias, 0.0)
+
+    def forward(self, x: torch.Tensor, track_max_act: bool = False) -> Tuple[torch.Tensor, float]:
+        max_act = 0.0
+        x = self.act1(self.conv(x))
+        if track_max_act:
+            max_act = max(max_act, float(x.detach().abs().max()))
+        x = self.avg_pool(x)
+        x = x.view(x.size(0), -1)
+        x = self.act2(self.fc1(x))
+        if track_max_act:
+            max_act = max(max_act, float(x.detach().abs().max()))
+        x = self.fc2(x)
+        if track_max_act:
+            max_act = max(max_act, float(x.detach().abs().max()))
+        return x, max_act
 
 def build_avgpool_folding_matrix(
     channels: int = CONFIG.conv_out_channels,
