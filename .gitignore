@@ -9,3 +9,9 @@ data/
 *.bin
 .aider.chat.history.md
 .aider.input.history
+*.pdf
+*.docx
+instructions.md
+instructions.txt
+PLAN.md
+Project_workflow.md
